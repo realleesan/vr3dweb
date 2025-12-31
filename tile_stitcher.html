@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Krpano Tile Stitcher</title>
+    <style>
+        body { margin: 0; font-family: Arial, sans-serif; background: #222; color: white; padding: 20px; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        .section { background: #333; padding: 20px; margin: 20px 0; border-radius: 10px; }
+        .controls { display: flex; gap: 15px; align-items: center; flex-wrap: wrap; }
+        select, button, input { padding: 8px 12px; border: none; border-radius: 5px; background: #555; color: white; }
+        button:hover { background: #666; cursor: pointer; }
+        .status { background: #444; padding: 10px; border-radius: 5px; margin: 10px 0; }
+        .faces-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin: 20px 0; }
+        .face-section { background: #444; padding: 15px; border-radius: 8px; }
+        .face-section h4 { margin: 0 0 10px 0; text-align: center; }
+        .tiles-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+        .tile-img { width: 100%; max-width: 150px; border: 1px solid #666; }
+        .stitched-face { text-align: center; margin-top: 10px; }
+        .stitched-face canvas { max-width: 200px; border: 2px solid #4CAF50; }
+        .final-result { text-align: center; margin: 20px 0; }
+        .final-result canvas { max-width: 100%; border: 2px solid #2196F3; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧩 Krpano Tile Stitcher</h1>
+        <p>Ghép các tiles nhỏ thành 6 faces hoàn chỉnh, sau đó tạo cube map</p>
+        
+        <div class="section">
+            <h3>1. Chọn Scene và Level</h3>
+            <div class="controls">
+                <select id="sceneSelect">
+                    <option value="0">An Khánh - Liền kề 2</option>
+                    <option value="1">Biệt thự và Liền kề</option>
+                    <option value="2">Tổng thể - Góc cao</option>
+                    <option value="3">Tổng thể - Góc thấp</option>
+                    <option value="4">Tổng thể - Từ trên cao</option>
+                    <option value="5">Vườn thiền</option>
+                    <option value="6">Khu vực V3</option>
+                </select>
+                <select id="levelSelect">
+                    <option value="l1">Level 1 (thấp nhất)</option>
+                    <option value="l2">Level 2 (trung bình)</option>
+                    <option value="l3">Level 3 (cao nhất)</option>
+                </select>
+                <button onclick="loadAndStitchTiles()">Load & Stitch Tiles</button>
+            </div>
+        </div>
+        
+        <div class="section">
+            <h3>2. Individual Faces (2x2 tiles each)</h3>
+            <div class="status" id="loadStatus">Chưa load tiles</div>
+            <div class="faces-grid" id="facesGrid"></div>
+        </div>
+        
+        <div class="section">
+            <h3>3. Create Cube Map</h3>
+            <div class="controls">
+                <button onclick="createCubeMap()" id="createCubeBtn" disabled>Create Cube Map</button>
+                <button onclick="testCubeMap()" id="testCubeBtn" disabled>Test in 3D Viewer</button>
+            </div>
+            <div class="final-result">
+                <canvas id="cubeMapCanvas" style="display:none;"></canvas>
+                <div id="viewer3d" style="width: 100%; height: 400px; background: #000; display: none;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/105/three.min.js"></script>
+    
+    <script>
+        const scenes = [
+            { name: 'An Khánh - Liền kề 2', path: 'panos/360_AnKhanh_LK2.tiles' },
+            { name: 'Biệt thự và Liền kề', path: 'panos/AK_360_BTvaLK.tiles' },
+            { name: 'Tổng thể - Góc cao', path: 'panos/AK_360_Tongthengay_goccao_2.tiles' },
+            { name: 'Tổng thể - Góc thấp', path: 'panos/AK_360_Tongthengay_gocthap_2.tiles' },
+            { name: 'Tổng thể - Từ trên cao', path: 'panos/AK_360_Tongthengay_Topdown_2.tiles' },
+            { name: 'Vườn thiền', path: 'panos/360_Vuon_thien_V2_6k.tiles' },
+            { name: 'Khu vực V3', path: 'panos/360_V3.tiles' }
+        ];
+        
+        const faces = [
+            { id: 'f', name: 'Front', color: '#FF5722' },
+            { id: 'b', name: 'Back', color: '#9C27B0' },
+            { id: 'l', name: 'Left', color: '#2196F3' },
+            { id: 'r', name: 'Right', color: '#4CAF50' },
+            { id: 'u', name: 'Up', color: '#FF9800' },
+            { id: 'd', name: 'Down', color: '#607D8B' }
+        ];
+        
+        let stitchedFaces = {};
+        let viewer3d = null;
+        
+        function updateStatus(message) {
+            document.getElementById('loadStatus').textContent = message;
+            console.log(message);
+        }
+        
+        async function loadAndStitchTiles() {
+            const sceneIndex = parseInt(document.getElementById('sceneSelect').value);
+            const level = document.getElementById('levelSelect').value;
+            const scene = scenes[sceneIndex];
+            
+            updateStatus(`Loading tiles: ${scene.name} - ${level}...`);
+            
+            const facesGrid = document.getElementById('facesGrid');
+            facesGrid.innerHTML = '';
+            stitchedFaces = {};
+            
+            for (const face of faces) {
+                await loadAndStitchFace(scene.path, face, level);
+            }
+            
+            updateStatus('✅ All faces stitched successfully!');
+            document.getElementById('createCubeBtn').disabled = false;
+        }
+        
+        async function loadAndStitchFace(scenePath, face, level) {
+            const faceSection = document.createElement('div');
+            faceSection.className = 'face-section';
+            faceSection.style.borderLeft = `4px solid ${face.color}`;
+            faceSection.innerHTML = `
+                <h4>${face.name} (${face.id})</h4>
+                <div class="tiles-grid" id="tiles-${face.id}"></div>
+                <div class="stitched-face">
+                    <canvas id="stitched-${face.id}" width="512" height="512"></canvas>
+                </div>
+            `;
+            document.getElementById('facesGrid').appendChild(faceSection);
+            
+            const tilesGrid = document.getElementById(`tiles-${face.id}`);
+            const stitchedCanvas = document.getElementById(`stitched-${face.id}`);
+            const stitchedCtx = stitchedCanvas.getContext('2d');
+            
+            // Clear canvas
+            stitchedCtx.fillStyle = '#333';
+            stitchedCtx.fillRect(0, 0, 512, 512);
+            
+            // Load 2x2 tiles for this face
+            const tilePromises = [];
+            const tilePositions = [
+                { row: 1, col: 1, x: 0, y: 0 },
+                { row: 1, col: 2, x: 256, y: 0 },
+                { row: 2, col: 1, x: 0, y: 256 },
+                { row: 2, col: 2, x: 256, y: 256 }
+            ];
+            
+            for (const pos of tilePositions) {
+                const tilePath = `${scenePath}/${face.id}/${level}/${pos.row}/${level}_${face.id}_${pos.row}_${pos.col}.jpg`;
+                tilePromises.push(loadTileImage(tilePath, pos, tilesGrid, stitchedCtx));
+            }
+            
+            try {
+                await Promise.all(tilePromises);
+                stitchedFaces[face.id] = stitchedCanvas;
+                updateStatus(`✅ Face ${face.name} stitched`);
+            } catch (error) {
+                console.error(`Error stitching face ${face.id}:`, error);
+                updateStatus(`❌ Error stitching face ${face.name}`);
+            }
+        }
+        
+        async function loadTileImage(tilePath, position, container, stitchedCtx) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.crossOrigin = 'anonymous';
+                
+                img.onload = function() {
+                    // Add to preview grid
+                    const tileDiv = document.createElement('div');
+                    tileDiv.innerHTML = `<img src="${tilePath}" class="tile-img" alt="Tile ${position.row},${position.col}">`;
+                    container.appendChild(tileDiv);
+                    
+                    // Draw to stitched canvas
+                    stitchedCtx.drawImage(img, position.x, position.y, 256, 256);
+                    resolve();
+                };
+                
+                img.onerror = function() {
+                    console.error(`Failed to load tile: ${tilePath}`);
+                    // Draw placeholder
+                    stitchedCtx.fillStyle = '#666';
+                    stitchedCtx.fillRect(position.x, position.y, 256, 256);
+                    stitchedCtx.fillStyle = '#fff';
+                    stitchedCtx.font = '20px Arial';
+                    stitchedCtx.textAlign = 'center';
+                    stitchedCtx.fillText('Missing', position.x + 128, position.y + 128);
+                    resolve(); // Continue even if tile missing
+                };
+                
+                img.src = tilePath;
+            });
+        }
+        
+        function createCubeMap() {
+            if (Object.keys(stitchedFaces).length !== 6) {
+                alert('Please stitch all 6 faces first!');
+                return;
+            }
+            
+            updateStatus('Creating cube map...');
+            
+            // Create a large canvas to show all 6 faces
+            const cubeMapCanvas = document.getElementById('cubeMapCanvas');
+            cubeMapCanvas.width = 1536; // 3 * 512
+            cubeMapCanvas.height = 1024; // 2 * 512
+            cubeMapCanvas.style.display = 'block';
+            
+            const ctx = cubeMapCanvas.getContext('2d');
+            
+            // Arrange faces in cross pattern
+            // Layout:    [u]
+            //        [l][f][r][b]
+            //            [d]
+            
+            const layout = [
+                { face: 'u', x: 512, y: 0 },    // up - top center
+                { face: 'l', x: 0, y: 512 },    // left - middle left
+                { face: 'f', x: 512, y: 512 },  // front - middle center
+                { face: 'r', x: 1024, y: 512 }, // right - middle right
+                { face: 'd', x: 512, y: 1024 }, // down - bottom center (will be cut off, but that's ok)
+                { face: 'b', x: 1536, y: 512 }  // back - middle right (will be cut off, but that's ok)
+            ];
+            
+            // Actually, let's use a 2x3 layout instead
+            cubeMapCanvas.height = 1536; // 3 * 512
+            
+            const layout2x3 = [
+                { face: 'f', x: 0, y: 0 },      // front - top left
+                { face: 'r', x: 512, y: 0 },    // right - top center
+                { face: 'b', x: 1024, y: 0 },   // back - top right
+                { face: 'l', x: 0, y: 512 },    // left - middle left
+                { face: 'u', x: 512, y: 512 },  // up - middle center
+                { face: 'd', x: 1024, y: 512 }  // down - middle right
+            ];
+            
+            for (const item of layout2x3) {
+                if (stitchedFaces[item.face]) {
+                    ctx.drawImage(stitchedFaces[item.face], item.x, item.y);
+                    
+                    // Add label
+                    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+                    ctx.fillRect(item.x, item.y, 100, 30);
+                    ctx.fillStyle = '#fff';
+                    ctx.font = '16px Arial';
+                    ctx.fillText(item.face.toUpperCase(), item.x + 10, item.y + 20);
+                }
+            }
+            
+            updateStatus('✅ Cube map created!');
+            document.getElementById('testCubeBtn').disabled = false;
+        }
+        
+        function testCubeMap() {
+            const viewer3dDiv = document.getElementById('viewer3d');
+            viewer3dDiv.style.display = 'block';
+            viewer3dDiv.innerHTML = ''; // Clear previous viewer
+            
+            // Create Three.js scene
+            const scene = new THREE.Scene();
+            const camera = new THREE.PerspectiveCamera(75, viewer3dDiv.offsetWidth / viewer3dDiv.offsetHeight, 0.1, 1000);
+            const renderer = new THREE.WebGLRenderer();
+            renderer.setSize(viewer3dDiv.offsetWidth, viewer3dDiv.offsetHeight);
+            viewer3dDiv.appendChild(renderer.domElement);
+            
+            // Create materials from stitched faces
+            const materials = [];
+            const faceOrder = ['r', 'l', 'u', 'd', 'f', 'b']; // Three.js box order
+            
+            for (const faceId of faceOrder) {
+                if (stitchedFaces[faceId]) {
+                    const texture = new THREE.CanvasTexture(stitchedFaces[faceId]);
+                    const material = new THREE.MeshBasicMaterial({ 
+                        map: texture,
+                        side: THREE.BackSide
+                    });
+                    materials.push(material);
+                } else {
+                    materials.push(new THREE.MeshBasicMaterial({ color: 0x333333, side: THREE.BackSide }));
+                }
+            }
+            
+            // Create skybox
+            const geometry = new THREE.BoxGeometry(100, 100, 100);
+            const skybox = new THREE.Mesh(geometry, materials);
+            scene.add(skybox);
+            
+            camera.position.set(0, 0, 0);
+            
+            // Simple rotation animation
+            function animate() {
+                requestAnimationFrame(animate);
+                skybox.rotation.y += 0.005;
+                renderer.render(scene, camera);
+            }
+            animate();
+            
+            updateStatus('✅ 3D test viewer created! Cube should be rotating.');
+        }
+    </script>
+</body>
+</html>

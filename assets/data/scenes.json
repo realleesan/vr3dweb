@@ -1,0 +1,79 @@
+{
+  "scenes": [
+    {
+      "id": "an-khanh-lk2",
+      "name": "An Khánh - Liền kề 2",
+      "path": "panos/360_AnKhanh_LK2.tiles",
+      "tiled": true,
+      "fallback": "panos/360_AnKhanh_LK2.tiles/preview.jpg"
+    },
+    {
+      "id": "bt-va-lk",
+      "name": "Biệt thự và Liền kề",
+      "path": "panos/AK_360_BTvaLK.tiles",
+      "tiled": true,
+      "fallback": "panos/AK_360_BTvaLK.tiles/preview.jpg"
+    },
+    {
+      "id": "tong-the-goc-cao",
+      "name": "Tổng thể - Góc cao",
+      "path": "panos/AK_360_Tongthengay_goccao_2.tiles",
+      "tiled": true,
+      "fallback": "panos/AK_360_Tongthengay_goccao_2.tiles/preview.jpg"
+    },
+    {
+      "id": "tong-the-goc-thap",
+      "name": "Tổng thể - Góc thấp",
+      "path": "panos/AK_360_Tongthengay_gocthap_2.tiles",
+      "tiled": true,
+      "fallback": "panos/AK_360_Tongthengay_gocthap_2.tiles/preview.jpg"
+    },
+    {
+      "id": "tong-the-topdown",
+      "name": "Tổng thể - Từ trên cao",
+      "path": "panos/AK_360_Tongthengay_Topdown_2.tiles",
+      "tiled": true,
+      "fallback": "panos/AK_360_Tongthengay_Topdown_2.tiles/preview.jpg",
+      "hotspots": [
+        { 
+          "position": { "x": 294, "y": -369, "z": 165 }, 
+          "target": 1, 
+          "title": "Chuyển view tới biệt thự và liền kề",
+          "color": "#ff6b35"
+        },
+        { 
+          "position": { "x": 285, "y": -409, "z": -44 }, 
+          "target": 5, 
+          "title": "Chuyển view tới vườn thiền",
+          "color": "#ff6b35"
+        },
+        { 
+          "position": { "x": -48, "y": -498, "z": 12 }, 
+          "target": 0, 
+          "title": "Chuyển view tới liền kề 2",
+          "color": "#ff6b35"
+        },
+        { 
+          "position": { "x": -31, "y": -460, "z": -193 }, 
+          "target": 6, 
+          "title": "Chuyển view tới liền kề 3",
+          "color": "#ff6b35"
+        }
+      ]
+    },
+    {
+      "id": "vuon-thien",
+      "name": "Vườn thiền",
+      "path": "panos/360_Vuon_thien_V2_6k.tiles",
+      "tiled": true,
+      "fallback": "panos/360_Vuon_thien_V2_6k.tiles/preview.jpg"
+    },
+    {
+      "id": "360-v3",
+      "name": "Khu vực V3",
+      "path": "panos/360_V3.tiles",
+      "tiled": true,
+      "fallback": "panos/360_V3.tiles/preview.jpg"
+    }
+  ]
+}

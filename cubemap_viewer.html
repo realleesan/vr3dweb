@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cube Map VR Viewer</title>
+    <style>
+        body { margin: 0; font-family: Arial, sans-serif; background: #000; color: white; overflow: hidden; }
+        #container { width: 100%; height: 100vh; position: relative; }
+        .header { 
+            position: absolute; 
+            top: 0; 
+            left: 0; 
+            right: 0; 
+            height: 60px; 
+            background: rgba(0,0,0,0.8); 
+            display: flex; 
+            align-items: center; 
+            justify-content: space-between; 
+            padding: 0 20px; 
+            z-index: 1000; 
+        }
+        .controls { 
+            position: absolute; 
+            bottom: 20px; 
+            left: 50%; 
+            transform: translateX(-50%); 
+            background: rgba(0,0,0,0.8); 
+            padding: 15px; 
+            border-radius: 10px; 
+            z-index: 1000; 
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+        select, button { 
+            padding: 8px 12px; 
+            border: none;
+            border-radius: 5px;
+            background: #333;
+            color: white;
+            cursor: pointer;
+        }
+        button:hover { background: #555; }
+        .status {
+            position: absolute;
+            top: 70px;
+            left: 20px;
+            background: rgba(0,0,0,0.8);
+            padding: 10px;
+            border-radius: 5px;
+            z-index: 1000;
+            max-width: 300px;
+        }
+        #viewer { width: 100%; height: 100%; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>VR Real Estate Demo - Cube Map</h1>
+        <div>
+            <button onclick="toggleFullscreen()">⛶</button>
+        </div>
+    </div>
+    
+    <div class="status" id="status">Đang khởi tạo...</div>
+    
+    <div id="container">
+        <div id="viewer"></div>
+    </div>
+    
+    <div class="controls">
+        <label>Chọn không gian:</label>
+        <select id="sceneSelect" onchange="switchScene()">
+            <option value="0">An Khánh - Liền kề 2</option>
+            <option value="1">Biệt thự và Liền kề</option>
+            <option value="2">Tổng thể - Góc cao</option>
+            <option value="3">Tổng thể - Góc thấp</option>
+            <option value="4">Tổng thể - Từ trên cao</option>
+            <option value="5">Vườn thiền</option>
+            <option value="6">Khu vực V3</option>
+        </select>
+        <button onclick="zoomIn()">+</button>
+        <button onclick="zoomOut()">-</button>
+        <button onclick="resetView()">Reset</button>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/105/three.min.js"></script>
+    
+    <script>
+        let scene, camera, renderer, cube;
+        let isMouseDown = false;
+        let mouseX = 0, mouseY = 0;
+        let lon = 0, lat = 0;
+        let phi = 0, theta = 0;
+        
+        const scenes = [
+            { name: 'An Khánh - Liền kề 2', path: 'panos/360_AnKhanh_LK2.tiles' },
+            { name: 'Biệt thự và Liền kề', path: 'panos/AK_360_BTvaLK.tiles' },
+            { name: 'Tổng thể - Góc cao', path: 'panos/AK_360_Tongthengay_goccao_2.tiles' },
+            { name: 'Tổng thể - Góc thấp', path: 'panos/AK_360_Tongthengay_gocthap_2.tiles' },
+            { name: 'Tổng thể - Từ trên cao', path: 'panos/AK_360_Tongthengay_Topdown_2.tiles' },
+            { name: 'Vườn thiền', path: 'panos/360_Vuon_thien_V2_6k.tiles' },
+            { name: 'Khu vực V3', path: 'panos/360_V3.tiles' }
+        ];
+        
+        function updateStatus(message) {
+            document.getElementById('status').textContent = message;
+            console.log(message);
+        }
+        
+        function init() {
+            updateStatus('Khởi tạo Cube Map viewer...');
+            
+            const container = document.getElementById('viewer');
+            
+            // Scene
+            scene = new THREE.Scene();
+            
+            // Camera
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 0, 0);
+            
+            // Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setClearColor(0x000000);
+            container.appendChild(renderer.domElement);
+            
+            // Controls
+            setupControls();
+            
+            // Load first scene
+            switchScene();
+            
+            // Start render loop
+            animate();
+            
+            updateStatus('✅ Cube Map viewer khởi tạo thành công!');
+        }
+        
+        function loadCubeMap(scenePath) {
+            updateStatus('Đang load cube map...');
+            
+            // Xóa cube cũ nếu có
+            if (cube) {
+                scene.remove(cube);
+            }
+            
+            // Krpano cube map faces: f(front), b(back), u(up), d(down), r(right), l(left)
+            // Three.js CubeTexture order: [+X(right), -X(left), +Y(top), -Y(bottom), +Z(front), -Z(back)]
+            // Mapping: [r, l, u, d, f, b]
+            const krpanoFaces = ['r', 'l', 'u', 'd', 'f', 'b'];
+            const textures = [];
+            
+            let loadedCount = 0;
+            const totalFaces = krpanoFaces.length;
+            
+            krpanoFaces.forEach((face, index) => {
+                // Load tile đầu tiên của mỗi face từ level 1
+                const tilePath = `${scenePath}/${face}/l1/1/l1_${face}_1_1.jpg`;
+                
+                const loader = new THREE.TextureLoader();
+                loader.load(
+                    tilePath,
+                    function(texture) {
+                        textures[index] = texture;
+                        
+                        loadedCount++;
+                        updateStatus(`Đang load cube map: ${loadedCount}/${totalFaces} mặt`);
+                        
+                        if (loadedCount === totalFaces) {
+                            // Tất cả mặt đã load xong, tạo CubeTexture
+                            createCubeTexture(textures);
+                        }
+                    },
+                    function(progress) {
+                        // Loading progress
+                    },
+                    function(error) {
+                        console.error(`Lỗi load face ${face}:`, error);
+                        // Tạo texture đen cho mặt lỗi
+                        const canvas = document.createElement('canvas');
+                        canvas.width = canvas.height = 512;
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#333333';
+                        ctx.fillRect(0, 0, 512, 512);
+                        textures[index] = new THREE.CanvasTexture(canvas);
+                        
+                        loadedCount++;
+                        if (loadedCount === totalFaces) {
+                            createCubeTexture(textures);
+                        }
+                    }
+                );
+            });
+        }
+        
+        function createCubeTexture(textures) {
+            // Tạo CubeTexture từ 6 textures
+            const cubeTexture = new THREE.CubeTexture(textures);
+            cubeTexture.needsUpdate = true;
+            
+            // Tạo sphere geometry thay vì box để có trải nghiệm mượt hơn
+            const geometry = new THREE.SphereGeometry(500, 60, 40);
+            geometry.scale(-1, 1, 1); // Inside-out sphere
+            
+            // Sử dụng CubeTexture làm envMap
+            const material = new THREE.MeshBasicMaterial({
+                envMap: cubeTexture
+            });
+            
+            cube = new THREE.Mesh(geometry, material);
+            scene.add(cube);
+            
+            updateStatus('✅ Cube map loaded! Kéo chuột để xoay 360°');
+        }
+        
+        function setupControls() {
+            const canvas = renderer.domElement;
+            
+            canvas.addEventListener('mousedown', onMouseDown, false);
+            canvas.addEventListener('mousemove', onMouseMove, false);
+            canvas.addEventListener('mouseup', onMouseUp, false);
+            canvas.addEventListener('wheel', onMouseWheel, false);
+            
+            // Touch events
+            canvas.addEventListener('touchstart', onTouchStart, false);
+            canvas.addEventListener('touchmove', onTouchMove, false);
+            canvas.addEventListener('touchend', onTouchEnd, false);
+        }
+        
+        function onMouseDown(event) {
+            isMouseDown = true;
+            mouseX = event.clientX;
+            mouseY = event.clientY;
+        }
+        
+        function onMouseMove(event) {
+            if (!isMouseDown) return;
+            
+            const deltaX = event.clientX - mouseX;
+            const deltaY = event.clientY - mouseY;
+            
+            lon -= deltaX * 0.1;
+            lat += deltaY * 0.1;
+            
+            lat = Math.max(-85, Math.min(85, lat));
+            
+            mouseX = event.clientX;
+            mouseY = event.clientY;
+        }
+        
+        function onMouseUp() {
+            isMouseDown = false;
+        }
+        
+        function onMouseWheel(event) {
+            camera.fov += event.deltaY * 0.05;
+            camera.fov = Math.max(30, Math.min(100, camera.fov));
+            camera.updateProjectionMatrix();
+        }
+        
+        function onTouchStart(event) {
+            if (event.touches.length === 1) {
+                mouseX = event.touches[0].clientX;
+                mouseY = event.touches[0].clientY;
+                isMouseDown = true;
+            }
+        }
+        
+        function onTouchMove(event) {
+            if (event.touches.length === 1 && isMouseDown) {
+                const deltaX = event.touches[0].clientX - mouseX;
+                const deltaY = event.touches[0].clientY - mouseY;
+                
+                lon -= deltaX * 0.1;
+                lat += deltaY * 0.1;
+                
+                lat = Math.max(-85, Math.min(85, lat));
+                
+                mouseX = event.touches[0].clientX;
+                mouseY = event.touches[0].clientY;
+            }
+            event.preventDefault();
+        }
+        
+        function onTouchEnd() {
+            isMouseDown = false;
+        }
+        
+        function switchScene() {
+            const sceneIndex = parseInt(document.getElementById('sceneSelect').value);
+            const sceneData = scenes[sceneIndex];
+            
+            updateStatus(`Đang chuyển đến: ${sceneData.name}...`);
+            loadCubeMap(sceneData.path);
+        }
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            // Update camera rotation
+            phi = (90 - lat) * Math.PI / 180;
+            theta = lon * Math.PI / 180;
+            
+            camera.lookAt(
+                Math.sin(phi) * Math.cos(theta),
+                Math.cos(phi),
+                Math.sin(phi) * Math.sin(theta)
+            );
+            
+            renderer.render(scene, camera);
+        }
+        
+        function zoomIn() {
+            camera.fov = Math.max(camera.fov - 10, 30);
+            camera.updateProjectionMatrix();
+        }
+        
+        function zoomOut() {
+            camera.fov = Math.min(camera.fov + 10, 100);
+            camera.updateProjectionMatrix();
+        }
+        
+        function resetView() {
+            lon = 0;
+            lat = 0;
+            camera.fov = 75;
+            camera.updateProjectionMatrix();
+        }
+        
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen();
+            } else {
+                document.exitFullscreen();
+            }
+        }
+        
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        
+        // Initialize when DOM is ready
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>

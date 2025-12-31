@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cube to Equirectangular Converter</title>
+    <style>
+        body { margin: 0; font-family: Arial, sans-serif; background: #222; color: white; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .section { background: #333; padding: 20px; margin: 20px 0; border-radius: 10px; }
+        .controls { display: flex; gap: 15px; align-items: center; flex-wrap: wrap; }
+        select, button, input { padding: 8px 12px; border: none; border-radius: 5px; background: #555; color: white; }
+        button:hover { background: #666; cursor: pointer; }
+        .status { background: #444; padding: 10px; border-radius: 5px; margin: 10px 0; }
+        .preview { display: flex; gap: 10px; flex-wrap: wrap; }
+        .face-preview { text-align: center; }
+        .face-preview img { max-width: 150px; border: 2px solid #555; border-radius: 5px; }
+        .output { margin-top: 20px; }
+        .output canvas { max-width: 100%; border: 2px solid #555; }
+        .progress { width: 100%; height: 20px; background: #444; border-radius: 10px; overflow: hidden; }
+        .progress-bar { height: 100%; background: #4CAF50; width: 0%; transition: width 0.3s; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔄 Cube Map to Equirectangular Converter</h1>
+        <p>Ghép 6 mặt cube map thành 1 ảnh panorama equirectangular</p>
+        
+        <div class="section">
+            <h3>1. Chọn Scene</h3>
+            <div class="controls">
+                <select id="sceneSelect">
+                    <option value="0">An Khánh - Liền kề 2</option>
+                    <option value="1">Biệt thự và Liền kề</option>
+                    <option value="2">Tổng thể - Góc cao</option>
+                    <option value="3">Tổng thể - Góc thấp</option>
+                    <option value="4">Tổng thể - Từ trên cao</option>
+                    <option value="5">Vườn thiền</option>
+                    <option value="6">Khu vực V3</option>
+                </select>
+                <button onclick="loadCubeFaces()">Load Cube Faces</button>
+            </div>
+        </div>
+        
+        <div class="section">
+            <h3>2. Preview Cube Faces</h3>
+            <div class="status" id="loadStatus">Chưa load cube faces</div>
+            <div class="preview" id="facesPreview"></div>
+        </div>
+        
+        <div class="section">
+            <h3>3. Convert to Equirectangular</h3>
+            <div class="controls">
+                <label>Output Width:</label>
+                <input type="number" id="outputWidth" value="4096" min="1024" max="8192" step="512">
+                <label>Output Height:</label>
+                <input type="number" id="outputHeight" value="2048" min="512" max="4096" step="256">
+                <button onclick="convertToEquirectangular()">Convert</button>
+                <button onclick="downloadResult()" id="downloadBtn" style="display:none;">Download</button>
+            </div>
+            <div class="progress" id="progressContainer" style="display:none;">
+                <div class="progress-bar" id="progressBar"></div>
+            </div>
+            <div class="status" id="convertStatus">Chưa convert</div>
+        </div>
+        
+        <div class="section">
+            <h3>4. Result</h3>
+            <div class="output">
+                <canvas id="outputCanvas" style="display:none;"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const scenes = [
+            { name: 'An Khánh - Liền kề 2', path: 'panos/360_AnKhanh_LK2.tiles' },
+            { name: 'Biệt thự và Liền kề', path: 'panos/AK_360_BTvaLK.tiles' },
+            { name: 'Tổng thể - Góc cao', path: 'panos/AK_360_Tongthengay_goccao_2.tiles' },
+            { name: 'Tổng thể - Góc thấp', path: 'panos/AK_360_Tongthengay_gocthap_2.tiles' },
+            { name: 'Tổng thể - Từ trên cao', path: 'panos/AK_360_Tongthengay_Topdown_2.tiles' },
+            { name: 'Vườn thiền', path: 'panos/360_Vuon_thien_V2_6k.tiles' },
+            { name: 'Khu vực V3', path: 'panos/360_V3.tiles' }
+        ];
+        
+        let cubeFaces = {};
+        let outputCanvas, outputCtx;
+        
+        function updateStatus(elementId, message) {
+            document.getElementById(elementId).textContent = message;
+            console.log(message);
+        }
+        
+        function updateProgress(percent) {
+            const progressBar = document.getElementById('progressBar');
+            const progressContainer = document.getElementById('progressContainer');
+            progressContainer.style.display = 'block';
+            progressBar.style.width = percent + '%';
+        }
+        
+        async function loadCubeFaces() {
+            const sceneIndex = parseInt(document.getElementById('sceneSelect').value);
+            const scene = scenes[sceneIndex];
+            
+            updateStatus('loadStatus', `Đang load cube faces: ${scene.name}...`);
+            
+            const faces = ['f', 'b', 'l', 'r', 'u', 'd'];
+            const faceNames = ['Front', 'Back', 'Left', 'Right', 'Up', 'Down'];
+            cubeFaces = {};
+            
+            let loadedCount = 0;
+            const previewContainer = document.getElementById('facesPreview');
+            previewContainer.innerHTML = '';
+            
+            for (let i = 0; i < faces.length; i++) {
+                const face = faces[i];
+                const faceName = faceNames[i];
+                const tilePath = `${scene.path}/${face}/l1/1/l1_${face}_1_1.jpg`;
+                
+                try {
+                    const img = await loadImage(tilePath);
+                    cubeFaces[face] = img;
+                    
+                    // Tạo preview
+                    const faceDiv = document.createElement('div');
+                    faceDiv.className = 'face-preview';
+                    faceDiv.innerHTML = `
+                        <img src="${tilePath}" alt="${faceName}">
+                        <p>${faceName} (${face})</p>
+                    `;
+                    previewContainer.appendChild(faceDiv);
+                    
+                    loadedCount++;
+                    updateStatus('loadStatus', `Loaded ${loadedCount}/6 faces: ${faceName}`);
+                    
+                } catch (error) {
+                    console.error(`Failed to load face ${face}:`, error);
+                    updateStatus('loadStatus', `❌ Failed to load face: ${faceName}`);
+                }
+            }
+            
+            if (loadedCount === 6) {
+                updateStatus('loadStatus', `✅ All 6 cube faces loaded successfully!`);
+            }
+        }
+        
+        function loadImage(src) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.crossOrigin = 'anonymous';
+                img.onload = () => resolve(img);
+                img.onerror = reject;
+                img.src = src;
+            });
+        }
+        
+        async function convertToEquirectangular() {
+            if (Object.keys(cubeFaces).length !== 6) {
+                alert('Vui lòng load cube faces trước!');
+                return;
+            }
+            
+            const width = parseInt(document.getElementById('outputWidth').value);
+            const height = parseInt(document.getElementById('outputHeight').value);
+            
+            updateStatus('convertStatus', 'Đang convert...');
+            updateProgress(0);
+            
+            // Tạo canvas output
+            outputCanvas = document.getElementById('outputCanvas');
+            outputCanvas.width = width;
+            outputCanvas.height = height;
+            outputCanvas.style.display = 'block';
+            outputCtx = outputCanvas.getContext('2d');
+            
+            // Cube to equirectangular conversion
+            await cubeToEquirectangular(width, height);
+            
+            updateProgress(100);
+            updateStatus('convertStatus', '✅ Convert hoàn thành!');
+            document.getElementById('downloadBtn').style.display = 'inline-block';
+        }
+        
+        async function cubeToEquirectangular(width, height) {
+            const faces = {
+                'f': cubeFaces['f'], // front  -> -Z
+                'b': cubeFaces['b'], // back   -> +Z
+                'l': cubeFaces['l'], // left   -> -X
+                'r': cubeFaces['r'], // right  -> +X
+                'u': cubeFaces['u'], // up     -> +Y
+                'd': cubeFaces['d']  // down   -> -Y
+            };
+            
+            // Clear canvas
+            outputCtx.fillStyle = '#000000';
+            outputCtx.fillRect(0, 0, width, height);
+            
+            const totalPixels = width * height;
+            let processedPixels = 0;
+            
+            // Convert pixel by pixel
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    // Convert equirectangular coordinates to 3D direction
+                    const phi = (x / width) * 2 * Math.PI; // longitude
+                    const theta = (y / height) * Math.PI;   // latitude
+                    
+                    // 3D direction vector
+                    const dx = Math.sin(theta) * Math.cos(phi);
+                    const dy = Math.cos(theta);
+                    const dz = Math.sin(theta) * Math.sin(phi);
+                    
+                    // Find which cube face and UV coordinates
+                    const { face, u, v } = getCubeFaceUV(dx, dy, dz);
+                    
+                    if (faces[face]) {
+                        const faceImg = faces[face];
+                        const faceX = Math.floor(u * faceImg.width);
+                        const faceY = Math.floor(v * faceImg.height);
+                        
+                        // Sample pixel from cube face
+                        const tempCanvas = document.createElement('canvas');
+                        tempCanvas.width = faceImg.width;
+                        tempCanvas.height = faceImg.height;
+                        const tempCtx = tempCanvas.getContext('2d');
+                        tempCtx.drawImage(faceImg, 0, 0);
+                        
+                        const imageData = tempCtx.getImageData(faceX, faceY, 1, 1);
+                        const pixel = imageData.data;
+                        
+                        // Draw pixel to output
+                        outputCtx.fillStyle = `rgb(${pixel[0]}, ${pixel[1]}, ${pixel[2]})`;
+                        outputCtx.fillRect(x, y, 1, 1);
+                    }
+                    
+                    processedPixels++;
+                    if (processedPixels % 1000 === 0) {
+                        const progress = (processedPixels / totalPixels) * 100;
+                        updateProgress(progress);
+                        await new Promise(resolve => setTimeout(resolve, 1)); // Allow UI update
+                    }
+                }
+            }
+        }
+        
+        function getCubeFaceUV(x, y, z) {
+            const absX = Math.abs(x);
+            const absY = Math.abs(y);
+            const absZ = Math.abs(z);
+            
+            let face, u, v;
+            
+            if (absX >= absY && absX >= absZ) {
+                // X face
+                if (x > 0) {
+                    face = 'r'; // +X (right)
+                    u = (-z / absX + 1) / 2;
+                    v = (-y / absX + 1) / 2;
+                } else {
+                    face = 'l'; // -X (left)
+                    u = (z / absX + 1) / 2;
+                    v = (-y / absX + 1) / 2;
+                }
+            } else if (absY >= absX && absY >= absZ) {
+                // Y face
+                if (y > 0) {
+                    face = 'u'; // +Y (up)
+                    u = (x / absY + 1) / 2;
+                    v = (z / absY + 1) / 2;
+                } else {
+                    face = 'd'; // -Y (down)
+                    u = (x / absY + 1) / 2;
+                    v = (-z / absY + 1) / 2;
+                }
+            } else {
+                // Z face
+                if (z > 0) {
+                    face = 'b'; // +Z (back)
+                    u = (x / absZ + 1) / 2;
+                    v = (-y / absZ + 1) / 2;
+                } else {
+                    face = 'f'; // -Z (front)
+                    u = (-x / absZ + 1) / 2;
+                    v = (-y / absZ + 1) / 2;
+                }
+            }
+            
+            // Clamp UV coordinates
+            u = Math.max(0, Math.min(1, u));
+            v = Math.max(0, Math.min(1, v));
+            
+            return { face, u, v };
+        }
+        
+        function downloadResult() {
+            if (!outputCanvas) return;
+            
+            const link = document.createElement('a');
+            link.download = `panorama_${Date.now()}.jpg`;
+            link.href = outputCanvas.toDataURL('image/jpeg', 0.9);
+            link.click();
+        }
+    </script>
+</body>
+</html>

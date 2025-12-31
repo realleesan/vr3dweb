@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Test</title>
+    <style>
+        body { margin: 0; font-family: Arial, sans-serif; background: #222; color: white; }
+        .info { padding: 20px; background: #333; margin: 10px; border-radius: 5px; }
+        .test-btn { padding: 10px 20px; margin: 5px; background: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        .test-btn:hover { background: #0056b3; }
+        #results { margin: 20px; }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        #imageTest { max-width: 300px; margin: 10px; border: 2px solid #555; }
+    </style>
+</head>
+<body>
+    <div class="info">
+        <h2>🔍 Debug Test - Kiểm tra từng bước</h2>
+        <p>Kiểm tra xem tại sao panorama không hiển thị</p>
+    </div>
+    
+    <div class="info">
+        <h3>1. Test load ảnh trực tiếp</h3>
+        <button class="test-btn" onclick="testImage()">Test Image Load</button>
+        <button class="test-btn" onclick="testAllImages()">Test All Images</button>
+        <div id="imageResults"></div>
+        <img id="imageTest" style="display: none;" />
+    </div>
+    
+    <div class="info">
+        <h3>2. Test Three.js</h3>
+        <button class="test-btn" onclick="testThreeJS()">Test Three.js</button>
+        <div id="threeResults"></div>
+    </div>
+    
+    <div class="info">
+        <h3>3. Test Panolens</h3>
+        <button class="test-btn" onclick="testPanolens()">Test Panolens</button>
+        <div id="panolensResults"></div>
+        <div id="testContainer" style="width: 400px; height: 300px; background: #000; margin: 10px; border: 2px solid #555;"></div>
+    </div>
+    
+    <div id="results"></div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/105/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/panolens@0.12.1/build/panolens.min.js"></script>
+    
+    <script>
+        const scenes = [
+            { name: 'An Khánh - Liền kề 2', image: 'panos/360_AnKhanh_LK2.tiles/preview.jpg' },
+            { name: 'Biệt thự và Liền kề', image: 'panos/AK_360_BTvaLK.tiles/preview.jpg' },
+            { name: 'Tổng thể - Góc cao', image: 'panos/AK_360_Tongthengay_goccao_2.tiles/preview.jpg' },
+            { name: 'Tổng thể - Góc thấp', image: 'panos/AK_360_Tongthengay_gocthap_2.tiles/preview.jpg' },
+            { name: 'Tổng thể - Từ trên cao', image: 'panos/AK_360_Tongthengay_Topdown_2.tiles/preview.jpg' },
+            { name: 'Vườn thiền', image: 'panos/360_Vuon_thien_V2_6k.tiles/preview.jpg' },
+            { name: 'Khu vực V3', image: 'panos/360_V3.tiles/preview.jpg' }
+        ];
+        
+        function log(message, type = 'info') {
+            const results = document.getElementById('results');
+            const div = document.createElement('div');
+            div.className = type;
+            div.innerHTML = `[${new Date().toLocaleTimeString()}] ${message}`;
+            results.appendChild(div);
+            console.log(message);
+        }
+        
+        function testImage() {
+            const testImg = document.getElementById('imageTest');
+            const scene = scenes[0]; // Test first image
+            
+            log(`Testing image: ${scene.image}`);
+            
+            testImg.onload = function() {
+                log(`✅ Image loaded successfully: ${scene.name} (${this.naturalWidth}x${this.naturalHeight})`, 'success');
+                testImg.style.display = 'block';
+                document.getElementById('imageResults').innerHTML = `<p class="success">✅ Image OK: ${scene.name}</p>`;
+            };
+            
+            testImg.onerror = function() {
+                log(`❌ Failed to load image: ${scene.image}`, 'error');
+                document.getElementById('imageResults').innerHTML = `<p class="error">❌ Image failed to load</p>`;
+            };
+            
+            testImg.src = scene.image;
+        }
+        
+        function testAllImages() {
+            document.getElementById('imageResults').innerHTML = '<p>Testing all images...</p>';
+            let results = '';
+            let completed = 0;
+            
+            scenes.forEach((scene, index) => {
+                const img = new Image();
+                img.onload = function() {
+                    results += `<p class="success">✅ ${scene.name}: ${this.naturalWidth}x${this.naturalHeight}</p>`;
+                    completed++;
+                    if (completed === scenes.length) {
+                        document.getElementById('imageResults').innerHTML = results;
+                    }
+                };
+                img.onerror = function() {
+                    results += `<p class="error">❌ ${scene.name}: Failed to load</p>`;
+                    completed++;
+                    if (completed === scenes.length) {
+                        document.getElementById('imageResults').innerHTML = results;
+                    }
+                };
+                img.src = scene.image;
+            });
+        }
+        
+        function testThreeJS() {
+            try {
+                log('Testing Three.js...');
+                
+                // Test basic Three.js functionality
+                const scene = new THREE.Scene();
+                const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 1000);
+                const renderer = new THREE.WebGLRenderer();
+                
+                log(`✅ Three.js working: ${THREE.REVISION}`, 'success');
+                document.getElementById('threeResults').innerHTML = `<p class="success">✅ Three.js r${THREE.REVISION} OK</p>`;
+                
+            } catch (error) {
+                log(`❌ Three.js error: ${error.message}`, 'error');
+                document.getElementById('threeResults').innerHTML = `<p class="error">❌ Three.js error: ${error.message}</p>`;
+            }
+        }
+        
+        function testPanolens() {
+            try {
+                log('Testing Panolens...');
+                
+                const container = document.getElementById('testContainer');
+                container.innerHTML = ''; // Clear container
+                
+                const viewer = new PANOLENS.Viewer({
+                    container: container,
+                    autoRotate: false,
+                    controlBar: false
+                });
+                
+                log('✅ Panolens viewer created', 'success');
+                
+                // Test with first image
+                const scene = scenes[0];
+                log(`Testing panorama: ${scene.image}`);
+                
+                const panorama = new PANOLENS.ImagePanorama(scene.image);
+                
+                panorama.addEventListener('load', () => {
+                    log(`✅ Panorama loaded successfully: ${scene.name}`, 'success');
+                    document.getElementById('panolensResults').innerHTML = `<p class="success">✅ Panolens OK - Panorama loaded</p>`;
+                });
+                
+                panorama.addEventListener('error', (event) => {
+                    log(`❌ Panorama load error: ${event.message || 'Unknown error'}`, 'error');
+                    document.getElementById('panolensResults').innerHTML = `<p class="error">❌ Panorama load failed</p>`;
+                });
+                
+                viewer.add(panorama);
+                viewer.setPanorama(panorama);
+                
+            } catch (error) {
+                log(`❌ Panolens error: ${error.message}`, 'error');
+                document.getElementById('panolensResults').innerHTML = `<p class="error">❌ Panolens error: ${error.message}</p>`;
+            }
+        }
+        
+        // Auto-run basic tests
+        document.addEventListener('DOMContentLoaded', () => {
+            log('🚀 Debug test page loaded');
+            log('Click buttons above to run tests');
+        });
+    </script>
+</body>
+</html>
